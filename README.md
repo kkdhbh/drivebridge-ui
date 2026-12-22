@@ -6,7 +6,7 @@
 
 ### 1. 准备后端仓库
 
-每位使用者都应有自己的后端仓库，不要多人共用同一个仓库。可从 [`kkdhbh/ck-template`](https://github.com/kkdhbh/ck-template) 下载 ZIP 或克隆代码后，上传到自己新建的 GitHub 仓库。后端仓库需要包含 `.github/workflows/`、`transfer.py`、`data.json`、`scan.json` 和 `dir_req.json` 等项目文件。
+每位使用者都应有自己的后端仓库，不要多人共用同一个仓库。可从下载 ZIP 或克隆代码后，上传到自己新建的 GitHub 仓库。后端仓库需要包含 `.github/workflows/`、`transfer.py`、`data.json`、`scan.json` 和 `dir_req.json` 等项目文件。
 
 在后端仓库中：
 
