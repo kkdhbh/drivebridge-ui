@@ -176,7 +176,7 @@ window.githubSecretCryptoReady = sodium.ready;
 </script>
 <script>
 let cfg=JSON.parse(localStorage.getItem("ct_cfg")||"null"),curSha="",curData={tasks:[],schedules:[],scan:null,dir_req:null,remotes:[]},stripDepth=0,lastTJ="",lastSJ="",pendingDirEl=null,pendingDirRequestId="",selectedDirs=new Set(),lastAuxRefresh=0,dirReqSubmitting=false,dirReqQueue=[],dirBrowseGeneration=0,viewedScanHistoryId="",activeScanRequestId="",sessionScan=null,dataLoaded=false,oauthPending=null;
-const SCAN_HISTORY_KEY="ct_scan_history",SCAN_HISTORY_HIDDEN_KEY="ct_scan_history_hidden",SCAN_SESSION_KEY="ct_scan_session",OAUTH_SLOT_NAMES_KEY="ct_oauth_slot_names",MAX_SCAN_HISTORY=10;
+const SCAN_HISTORY_KEY="ct_scan_history",SCAN_HISTORY_HIDDEN_KEY="ct_scan_history_hidden",SCAN_SESSION_KEY="ct_scan_session",DEST_DIR_CACHE_KEY="ct_dest_dir_cache",OAUTH_SLOT_NAMES_KEY="ct_oauth_slot_names",MAX_SCAN_HISTORY=10;
 const esc=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const tm=()=>{const show=document.querySelectorAll("input[name=m]")[1].checked;document.getElementById("so").style.display=show?"block":"none";document.getElementById("syncHint").style.display=show?"block":"none";updateScopePickerVisibility();};
 const tp=()=>document.getElementById("sub").style.display=document.querySelectorAll("input[name=pm]")[1].checked?"block":"none";
@@ -526,7 +526,10 @@ async function markAuxError(path,request,error,msg){
   return request;
 }
 async function loadDestLevel(p,el){
-  dirReqQueue.push({parent:p,el,remote:document.getElementById("rem").value,generation:dirBrowseGeneration});
+  const remote=document.getElementById("rem").value;
+  const cached=readDestDirCache(remote,p);
+  if(cached){renderDestDirs(el,cached);return;}
+  dirReqQueue.push({parent:p,el,remote,generation:dirBrowseGeneration});
   el.innerHTML="<div style='color:#1890ff;padding:4px 8px;font-size:12px'>⏳ 目录请求排队中...</div>";
   processNextDirectoryRequest();
 }
@@ -568,18 +571,60 @@ function renderDirReq(){
   const el=pendingDirEl;pendingDirEl=null;
   pendingDirRequestId="";
   if(dr.status==="error"){el.innerHTML="<div style='color:red;padding:4px 8px;font-size:12px'>"+esc(dr.msg||"读取失败")+"</div>";return;}
-  if(!dr.dirs||!dr.dirs.length){el.innerHTML="<div style='color:#999;padding:4px 8px;font-size:12px'>(无子文件夹)</div>";return;}
-  el.innerHTML=dr.dirs.map(d=>'<div class="t-node"><div class="t-row" data-full="'+esc(d.full)+'" onclick="expandDestNode(this,event)"><span class="t-arrow">▶</span><span style="flex:1">📁 <b>'+esc(d.name)+'</b></span><button type="button" class="sm" data-dir="'+esc(d.full)+'" onclick="event.stopPropagation();pickDest(this.dataset.dir)">选定</button></div><div class="t-children t-collapsed" data-loaded="0"></div></div>').join("");
+  writeDestDirCache(dr.remote,dr.parent,dr.dirs||[]);
+  renderDestDirs(el,dr.dirs||[]);
+}
+function destDirCacheId(remote,parent){return JSON.stringify([remote,parent||""]);}
+function readDestDirCache(remote,parent){
+  try{
+    const cache=JSON.parse(sessionStorage.getItem(DEST_DIR_CACHE_KEY)||"{}");
+    if(!cache||typeof cache!=="object"||Array.isArray(cache))throw new Error("目录缓存格式无效");
+    const entry=cache[destDirCacheId(remote,parent)];
+    return entry&&Array.isArray(entry.dirs)?entry.dirs:null;
+  }catch(e){
+    const box=document.getElementById("destBox");
+    box.title="读取目录缓存失败："+(e instanceof Error?e.message:String(e));
+    return null;
+  }
+}
+function writeDestDirCache(remote,parent,dirs){
+  try{
+    const cache=JSON.parse(sessionStorage.getItem(DEST_DIR_CACHE_KEY)||"{}");
+    if(!cache||typeof cache!=="object"||Array.isArray(cache))throw new Error("目录缓存格式无效");
+    cache[destDirCacheId(remote,parent)]= {dirs};
+    sessionStorage.setItem(DEST_DIR_CACHE_KEY,JSON.stringify(cache));
+  }catch(e){
+    document.getElementById("destBox").title="保存目录缓存失败："+(e instanceof Error?e.message:String(e));
+  }
+}
+function clearDestDirCache(remote){
+  try{
+    const cache=JSON.parse(sessionStorage.getItem(DEST_DIR_CACHE_KEY)||"{}");
+    if(!cache||typeof cache!=="object"||Array.isArray(cache))throw new Error("目录缓存格式无效");
+    for(const key of Object.keys(cache)){
+      const scope=JSON.parse(key);
+      if(Array.isArray(scope)&&scope[0]===remote)delete cache[key];
+    }
+    sessionStorage.setItem(DEST_DIR_CACHE_KEY,JSON.stringify(cache));
+  }catch(e){
+    document.getElementById("destBox").title="清除目录缓存失败："+(e instanceof Error?e.message:String(e));
+  }
+}
+function renderDestDirs(el,dirs){
+  if(!dirs.length){el.innerHTML="<div style='color:#999;padding:4px 8px;font-size:12px'>(无子文件夹)</div>";return;}
+  el.innerHTML=dirs.map(d=>'<div class="t-node"><div class="t-row" data-full="'+esc(d.full)+'" onclick="expandDestNode(this,event)"><span class="t-arrow">▶</span><span style="flex:1">📁 <b>'+esc(d.name)+'</b></span><button type="button" class="sm" data-dir="'+esc(d.full)+'" onclick="event.stopPropagation();pickDest(this.dataset.dir)">选定</button></div><div class="t-children t-collapsed" data-loaded="0"></div></div>').join("");
 }
 async function expandDestNode(row,e){
   if(e.target.tagName==="BUTTON")return;const ch=row.nextElementSibling,ar=row.querySelector(".t-arrow");
   ch.classList.toggle("t-collapsed");ar.innerText=ch.classList.contains("t-collapsed")?"▶":"▼";
   if(!ch.classList.contains("t-collapsed")&&ch.dataset.loaded==="0"){ch.dataset.loaded="1";await loadDestLevel(row.dataset.full,ch);}
 }
-async function browseDest(){
+async function browseDest(refresh=false){
   dirBrowseGeneration++;dirReqQueue=[];
+  const remote=document.getElementById("rem").value;
+  if(refresh)clearDestDirCache(remote);
   const db=document.getElementById("destBox");db.style.display="block";
-  db.innerHTML='<div style="margin-bottom:6px;font-weight:bold">点击文件夹展开，点【选定】确定目录：</div><div class="t-row"><span class="t-arrow"></span><span style="flex:1">📁 <b>/ (根目录)</b></span><button type="button" class="sm" onclick="pickDest(\'\')">选定</button></div><div id="destRootList"></div>';
+  db.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:bold"><span>点击文件夹展开，点【选定】确定目录：</span><button type="button" class="sm btn-sec" onclick="browseDest(true)">刷新目录</button></div><div class="t-row"><span class="t-arrow"></span><span style="flex:1">📁 <b>/ (根目录)</b></span><button type="button" class="sm" onclick="pickDest(\'\')">选定</button></div><div id="destRootList"></div>';
   await loadDestLevel("",document.getElementById("destRootList"));
 }
 function pickDest(p){document.querySelectorAll("input[name=pm]")[p?1:0].checked=true;tp();document.getElementById("sub").value=p;document.getElementById("destBox").style.display="none";}
