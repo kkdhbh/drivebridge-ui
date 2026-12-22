@@ -12,6 +12,10 @@ h2{margin:0 0 12px;font-size:16px;border-bottom:1px solid #eee;padding-bottom:8p
 .bar{background:#eef6ff;border-left:4px solid #1890ff;padding:10px;border-radius:6px;font-size:13px;margin-bottom:14px;word-break:break-all}
 input,select{width:100%;padding:9px;margin:5px 0 10px;border:1px solid #ddd;border-radius:6px;box-sizing:border-box;font-size:14px}
 .row{display:flex;gap:8px;align-items:center}
+.url-wrap{position:relative;flex:1;min-width:0}
+.url-wrap input{width:100%;padding-right:34px}
+.url-clear{position:absolute;right:7px;top:50%;transform:translateY(-50%);display:none;align-items:center;justify-content:center;width:22px;height:22px;margin:0;padding:0;border-radius:50%;background:transparent;color:#888;font-size:18px;line-height:1}
+.url-clear:hover{background:#f0f0f0;color:#333}
 .rg{display:flex;gap:15px;margin:6px 0 10px;font-size:14px;align-items:center}
 .rg input{width:auto;margin:0}
 button{background:#1890ff;color:#fff;border:none;padding:10px;border-radius:6px;width:100%;font-size:14px;cursor:pointer}
@@ -72,8 +76,10 @@ button:disabled{background:#91d5ff}
       默认追更整个分享链接。只追更其中某个文件夹时，先检索并点文件夹旁的【追更此文件夹】；该文件夹后续新增的文件也会纳入追更。勾选单个文件则只追更这些文件。也可以直接粘贴目标文件夹自己的分享链接。
     </div>
     <div class="row">
-      <input id="url" placeholder="粘贴分享链接 (GD / Nextcloud / MEGA / pCloud) 或 已绑定网盘路径" style="margin:0;flex:1;min-width:0">
-      <button type="button" class="sm btn-sec" onclick="clearShareLink()">清空链接</button>
+      <div class="url-wrap">
+        <input id="url" placeholder="粘贴分享链接 (GD / Nextcloud / MEGA / pCloud) 或 已绑定网盘路径" style="margin:0">
+        <button type="button" id="clearUrlBtn" class="url-clear" aria-label="清空分享链接" title="清空链接" onclick="clearShareLink()">×</button>
+      </div>
       <select id="scanHistorySelect" aria-label="历史检索记录" style="width:155px;flex-shrink:0;margin:0" onchange="if(this.value)showScanHistory(this.value)">
         <option value="">历史检索记录</option>
       </select>
@@ -186,7 +192,7 @@ function setTz(){localStorage.setItem("ct_tz",document.getElementById("tz").valu
 function checkInit(){
   const t=localStorage.getItem("ct_tz");if(t)document.getElementById("tz").value=t;
   if(!cfg){document.getElementById("loginBox").style.display="block";return;}
-  document.getElementById("mainBox").style.display="block";restoreScanSession();renderScanHistory();updateClock();setInterval(updateClock,1000);loadData(true);setInterval(loadData,2500);
+  document.getElementById("mainBox").style.display="block";restoreScanSession();updateClearUrlButton();renderScanHistory();updateClock();setInterval(updateClock,1000);loadData(true);setInterval(loadData,2500);
 }
 function saveAuth(){const u=document.getElementById("ghUser").value.trim(),r=document.getElementById("ghRepo").value.trim(),t=document.getElementById("ghToken").value.trim();if(!u||!r||!t)return alert("请填写完整");cfg={u,r,t};localStorage.setItem("ct_cfg",JSON.stringify(cfg));location.reload();}
 function logout(){clearScanSession();localStorage.removeItem("ct_cfg");location.reload();}
@@ -745,6 +751,7 @@ document.getElementById("webdavSlot").addEventListener("change",loadWebdavSlotNa
 document.getElementById("oauthSlot").addEventListener("change",()=>loadOAuthSlotName(true));
 document.getElementById("oauthProvider").addEventListener("input",()=>document.getElementById("oauthPcloudHostBox").style.display=document.getElementById("oauthProvider").value.trim()==="pcloud"?"block":"none");
 document.getElementById("url").addEventListener("input",()=>{
+  updateClearUrlButton();
   if(document.getElementById("url").value.trim()!==curData.scan?.url){clearScanSession();clearScanResults();}
   else renderScan();
 });
@@ -763,6 +770,7 @@ function toggleAll(f){document.querySelectorAll("#fileBox input[type=checkbox]")
 function chgDepth(d){stripDepth=Math.max(0,Math.min(10,stripDepth+d));document.getElementById("depthVal").innerText=stripDepth;updatePreview();}
 function updatePreview(){const b=document.getElementById("pathPreview"),f=document.querySelector(".fchk");if(!b||!f)return;const pts=f.value.split("||")[0].split("/");b.innerText="✨ 剥离后首文件示例："+(pts.length<=stripDepth?pts[pts.length-1]:pts.slice(stripDepth).join("/"));}
 function clearScanResults(){const fb=document.getElementById("fileBox");fb.dataset.rendered="";fb.style.display="none";fb.innerHTML="";}
+function updateClearUrlButton(){document.getElementById("clearUrlBtn").style.display=document.getElementById("url").value?"inline-flex":"none";}
 function clearShareLink(){
   const input=document.getElementById("url");
   input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));
