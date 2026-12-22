@@ -478,12 +478,18 @@ async function loadData(forceAux=false){
     }
     if(sessionScan&&sessionScan.request_id===activeScanRequestId){
       if(data.scan?.request_id===activeScanRequestId){
-        sessionScan=scanSessionSnapshot(data.scan);
+        sessionScan=scanSessionSnapshot(data.scan,sessionScan.started_at);
         if(sessionScan.status!=="pending")persistScanSession(sessionScan);
       }else if(sessionScan.status==="done"||sessionScan.status==="error"){
         data.scan=sessionScan;
       }else{
-        clearScanSession();
+        const startedAt=Date.parse(sessionScan.started_at||"");
+        if(Number.isFinite(startedAt)&&Date.now()-startedAt<180000){
+          data.scan=sessionScan;
+        }else{
+          sessionScan={...sessionScan,status:"error",msg:"云端未返回本次检索结果，可能请求已被其他浏览器替换，请重新检索。"};
+          persistScanSession(sessionScan);data.scan=sessionScan;
+        }
       }
     }
     curData=data;
@@ -613,7 +619,7 @@ function renderScanHistory(){
   }).join("");
   select.value=history.some(x=>x.id===selected)?selected:"";
 }
-function scanSessionSnapshot(sc){
+function scanSessionSnapshot(sc,startedAt=""){
   return {
     request_id:sc.request_id,
     status:sc.status,
@@ -621,6 +627,7 @@ function scanSessionSnapshot(sc){
     label:typeof sc.label==="string"?sc.label:"",
     files:Array.isArray(sc.files)?sc.files:[],
     msg:typeof sc.msg==="string"?sc.msg:"",
+    started_at:sc.started_at||startedAt||new Date().toISOString(),
   };
 }
 function restoreScanSession(){
@@ -731,7 +738,7 @@ async function scanFiles(){
   await loadData(true);
   if(curData.scan?.status==="pending")return alert("已有检索正在处理中，请稍后再试");
   selectedDirs.clear();viewedScanHistoryId="";fb.dataset.rendered="";fb.style.display="block";stripDepth=0;
-  const request={request_id:crypto.randomUUID(),status:"pending",url:u,label,code:c,files:[],msg:""};
+  const request={request_id:crypto.randomUUID(),status:"pending",started_at:new Date().toISOString(),url:u,label,code:c,files:[],msg:""};
   activeScanRequestId=request.request_id;persistScanSession(request);curData.scan=request;renderScan();
   try{await requestAux("scan.json",request,"scan-files","request source scan");}
   catch(e){curData.scan=await markAuxError("scan.json",request,e,"mark scan request failed");persistScanSession(curData.scan);renderScan();alert(curData.scan.msg);}
