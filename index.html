@@ -82,7 +82,7 @@ button:disabled{background:#91d5ff}
       <label class="rg" style="margin:0"><input id="clearScanHistoryOnClose" type="checkbox">关闭网页时清除本浏览器记录（默认保留，最多 10 条）</label>
       <div><button type="button" class="sm del" onclick="deleteSelectedScanHistory()">删除选中</button><button type="button" class="sm del" onclick="clearScanHistory()">清空全部</button></div>
     </div>
-    <div style="margin:-6px 0 8px;color:#888;font-size:12px">历史只保存备注、链接和时间；文件清单是当次快照，不会自动追踪更新，重开网页或选择历史链接后需手动重新检索。记录仅保存在当前浏览器。</div>
+    <div style="margin:-6px 0 8px;color:#888;font-size:12px">历史只保存备注、链接和时间；文件清单是当次快照，不会自动追踪更新。刷新页面会保留清单；关闭页面或选择历史链接后需手动重新检索。记录仅保存在当前浏览器。</div>
     <div class="row">
       <input id="code" autocomplete="new-password" placeholder="提取码 / 密码 (无密码留空)" style="margin:0">
       <button type="button" id="scanBtn" class="btn-sec" style="width:140px;flex-shrink:0" onclick="scanFiles()">🔍 检索文件</button>
@@ -174,8 +174,8 @@ window.githubSecretCrypto = sodium;
 window.githubSecretCryptoReady = sodium.ready;
 </script>
 <script>
-let cfg=JSON.parse(localStorage.getItem("ct_cfg")||"null"),curSha="",curData={tasks:[],schedules:[],scan:null,dir_req:null,remotes:[]},stripDepth=0,lastTJ="",lastSJ="",pendingDirEl=null,pendingDirRequestId="",selectedDirs=new Set(),lastAuxRefresh=0,dirReqSubmitting=false,dirReqQueue=[],dirBrowseGeneration=0,viewedScanHistoryId="",activeScanRequestId="",dataLoaded=false,oauthPending=null;
-const SCAN_HISTORY_KEY="ct_scan_history",SCAN_HISTORY_HIDDEN_KEY="ct_scan_history_hidden",OAUTH_SLOT_NAMES_KEY="ct_oauth_slot_names",MAX_SCAN_HISTORY=10;
+let cfg=JSON.parse(localStorage.getItem("ct_cfg")||"null"),curSha="",curData={tasks:[],schedules:[],scan:null,dir_req:null,remotes:[]},stripDepth=0,lastTJ="",lastSJ="",pendingDirEl=null,pendingDirRequestId="",selectedDirs=new Set(),lastAuxRefresh=0,dirReqSubmitting=false,dirReqQueue=[],dirBrowseGeneration=0,viewedScanHistoryId="",activeScanRequestId="",sessionScan=null,dataLoaded=false,oauthPending=null;
+const SCAN_HISTORY_KEY="ct_scan_history",SCAN_HISTORY_HIDDEN_KEY="ct_scan_history_hidden",SCAN_SESSION_KEY="ct_scan_session",OAUTH_SLOT_NAMES_KEY="ct_oauth_slot_names",MAX_SCAN_HISTORY=10;
 const esc=s=>String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const tm=()=>{const show=document.querySelectorAll("input[name=m]")[1].checked;document.getElementById("so").style.display=show?"block":"none";document.getElementById("syncHint").style.display=show?"block":"none";updateScopePickerVisibility();};
 const tp=()=>document.getElementById("sub").style.display=document.querySelectorAll("input[name=pm]")[1].checked?"block":"none";
@@ -185,10 +185,10 @@ function setTz(){localStorage.setItem("ct_tz",document.getElementById("tz").valu
 function checkInit(){
   const t=localStorage.getItem("ct_tz");if(t)document.getElementById("tz").value=t;
   if(!cfg){document.getElementById("loginBox").style.display="block";return;}
-  document.getElementById("mainBox").style.display="block";renderScanHistory();updateClock();setInterval(updateClock,1000);loadData(true);setInterval(loadData,2500);
+  document.getElementById("mainBox").style.display="block";restoreScanSession();renderScanHistory();updateClock();setInterval(updateClock,1000);loadData(true);setInterval(loadData,2500);
 }
 function saveAuth(){const u=document.getElementById("ghUser").value.trim(),r=document.getElementById("ghRepo").value.trim(),t=document.getElementById("ghToken").value.trim();if(!u||!r||!t)return alert("请填写完整");cfg={u,r,t};localStorage.setItem("ct_cfg",JSON.stringify(cfg));location.reload();}
-function logout(){localStorage.removeItem("ct_cfg");location.reload();}
+function logout(){clearScanSession();localStorage.removeItem("ct_cfg");location.reload();}
 async function ghApi(path,opt={}){
   const res=await fetch(atob("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9yZXBvcy8=")+cfg.u+"/"+cfg.r+path,{...opt,headers:{"Authorization":"Bearer "+cfg.t,"Accept":"application/vnd.github+json",...(opt.headers||{})}});
   if(res.status===401){alert("Token无效");logout();}return res;
@@ -476,6 +476,16 @@ async function loadData(forceAux=false){
     }else{
       data.scan=curData.scan||data.scan||null;data.dir_req=curData.dir_req||data.dir_req||null;
     }
+    if(sessionScan&&sessionScan.request_id===activeScanRequestId){
+      if(data.scan?.request_id===activeScanRequestId){
+        sessionScan=scanSessionSnapshot(data.scan);
+        if(sessionScan.status!=="pending")persistScanSession(sessionScan);
+      }else if(sessionScan.status==="done"||sessionScan.status==="error"){
+        data.scan=sessionScan;
+      }else{
+        clearScanSession();
+      }
+    }
     curData=data;
     dataLoaded=true;
     render();renderScan();renderDirReq();
@@ -603,6 +613,37 @@ function renderScanHistory(){
   }).join("");
   select.value=history.some(x=>x.id===selected)?selected:"";
 }
+function scanSessionSnapshot(sc){
+  return {
+    request_id:sc.request_id,
+    status:sc.status,
+    url:sc.url,
+    label:typeof sc.label==="string"?sc.label:"",
+    files:Array.isArray(sc.files)?sc.files:[],
+    msg:typeof sc.msg==="string"?sc.msg:"",
+  };
+}
+function restoreScanSession(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(SCAN_SESSION_KEY)||"null");
+    if(saved===null)return;
+    if(!saved||typeof saved.request_id!=="string"||typeof saved.url!=="string"||!["pending","done","error"].includes(saved.status)||!Array.isArray(saved.files))throw new Error("当前标签页检索缓存格式无效");
+    sessionScan=scanSessionSnapshot(saved);activeScanRequestId=sessionScan.request_id;curData.scan=sessionScan;
+    document.getElementById("url").value=sessionScan.url;document.getElementById("scanLabel").value=sessionScan.label||"";
+  }catch(e){
+    document.getElementById("scanHistorySelect").title="读取当前标签页检索缓存失败："+(e instanceof Error?e.message:String(e));
+  }
+}
+function persistScanSession(sc){
+  sessionScan=scanSessionSnapshot(sc);
+  try{sessionStorage.setItem(SCAN_SESSION_KEY,JSON.stringify(sessionScan));}
+  catch(e){document.getElementById("scanHistorySelect").title="保存当前标签页检索缓存失败："+(e instanceof Error?e.message:String(e));}
+}
+function clearScanSession(){
+  activeScanRequestId="";sessionScan=null;
+  try{sessionStorage.removeItem(SCAN_SESSION_KEY);}
+  catch(e){document.getElementById("scanHistorySelect").title="清除当前标签页检索缓存失败："+(e instanceof Error?e.message:String(e));}
+}
 function scanHistoryId(sc){return sc.request_id||sc.url+"|"+(sc.created_at||"");}
 function suppressCurrentScanHistory(){
   if(activeScanRequestId)localStorage.setItem(SCAN_HISTORY_HIDDEN_KEY,activeScanRequestId);
@@ -625,7 +666,7 @@ function showScanHistory(id){
   const record=history.find(x=>x.id===id);if(!record)return;
   viewedScanHistoryId=id;document.getElementById("url").value=record.url;document.getElementById("scanLabel").value=record.label||"";
   document.getElementById("scanHistorySelect").value=id;
-  activeScanRequestId="";clearScanResults();
+  clearScanSession();clearScanResults();
 }
 function deleteScanHistory(id){
   const history=readScanHistory();if(!history)return;
@@ -651,7 +692,7 @@ document.getElementById("webdavSlot").addEventListener("change",loadWebdavSlotNa
 document.getElementById("oauthSlot").addEventListener("change",()=>loadOAuthSlotName(true));
 document.getElementById("oauthProvider").addEventListener("input",()=>document.getElementById("oauthPcloudHostBox").style.display=document.getElementById("oauthProvider").value.trim()==="pcloud"?"block":"none");
 document.getElementById("url").addEventListener("input",()=>{
-  if(document.getElementById("url").value.trim()!==curData.scan?.url)clearScanResults();
+  if(document.getElementById("url").value.trim()!==curData.scan?.url){clearScanSession();clearScanResults();}
   else renderScan();
 });
 window.addEventListener("pagehide",()=>{
@@ -691,9 +732,9 @@ async function scanFiles(){
   if(curData.scan?.status==="pending")return alert("已有检索正在处理中，请稍后再试");
   selectedDirs.clear();viewedScanHistoryId="";fb.dataset.rendered="";fb.style.display="block";stripDepth=0;
   const request={request_id:crypto.randomUUID(),status:"pending",url:u,label,code:c,files:[],msg:""};
-  activeScanRequestId=request.request_id;curData.scan=request;renderScan();
+  activeScanRequestId=request.request_id;persistScanSession(request);curData.scan=request;renderScan();
   try{await requestAux("scan.json",request,"scan-files","request source scan");}
-  catch(e){curData.scan=await markAuxError("scan.json",request,e,"mark scan request failed");renderScan();alert(curData.scan.msg);}
+  catch(e){curData.scan=await markAuxError("scan.json",request,e,"mark scan request failed");persistScanSession(curData.scan);renderScan();alert(curData.scan.msg);}
 }
 function render(){
   if(curData.remotes&&curData.remotes.length){const r=document.getElementById("rem"),o=r.value;r.innerHTML=curData.remotes.map(x=>'<option value="'+esc(x)+'">'+esc(x)+' (已授权)</option>').join("");if(curData.remotes.includes(o))r.value=o;}
@@ -711,7 +752,7 @@ async function add(){
     const base={url,extract_code:document.getElementById("code").value.trim(),target_remote:sel.value,sub_path:sub,selected_files:sfiles,selected_dirs:sdirs,strip_prefix:stripDepth};
     if(isSync){const sid=Math.max(0,...curData.schedules.map(x=>x.id))+1,sourceScope=sfiles.length||sdirs.length?"selected":"all";curData.schedules.unshift({...base,id:sid,source_scope:sourceScope,name:document.getElementById("sname").value.trim(),every_days:+document.getElementById("edays").value,run_time:document.getElementById("rtime").value||"02:30",active:true});}
     const tid=Math.max(0,...curData.tasks.map(x=>x.id))+1;curData.tasks.unshift({...base,id:tid,is_sync:isSync,status:"pending",progress:"已提交，唤醒云端引擎中...",created_at:nowStr()});
-    document.getElementById("url").value="";document.getElementById("fileBox").style.display="none";document.getElementById("fileBox").innerHTML="";selectedDirs.clear();stripDepth=0;curData.scan=null;activeScanRequestId="";await saveData("add task",true);
+    document.getElementById("url").value="";document.getElementById("fileBox").style.display="none";document.getElementById("fileBox").innerHTML="";selectedDirs.clear();stripDepth=0;curData.scan=null;clearScanSession();await saveData("add task",true);
   }finally{btn.disabled=false;btn.innerText="立即开始转存任务";}
 }
 async function runS(id){await loadData();const s=curData.schedules.find(x=>x.id===id);if(!s)return;const tid=Math.max(0,...curData.tasks.map(x=>x.id))+1,selected=s.source_scope==="selected";curData.tasks.unshift({id:tid,url:s.url,extract_code:s.extract_code,target_remote:s.target_remote,sub_path:s.sub_path,strip_prefix:s.strip_prefix,selected_files:selected?(s.selected_files||[]):[],selected_dirs:selected?(s.selected_dirs||[]):[],is_sync:true,status:"pending",progress:"手动触发追更...",created_at:nowStr()});await saveData("run schedule",true);}
