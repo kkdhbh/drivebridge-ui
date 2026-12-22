@@ -677,6 +677,7 @@ function scanSessionSnapshot(sc,startedAt=""){
     status:sc.status,
     url:sc.url,
     label:typeof sc.label==="string"?sc.label:"",
+    code:typeof sc.code==="string"?sc.code:"",
     files:Array.isArray(sc.files)?sc.files:[],
     msg:typeof sc.msg==="string"?sc.msg:"",
     started_at:sc.started_at||startedAt||new Date().toISOString(),
@@ -689,6 +690,7 @@ function restoreScanSession(){
     if(!saved||typeof saved.request_id!=="string"||typeof saved.url!=="string"||!["pending","done","error"].includes(saved.status)||!Array.isArray(saved.files))throw new Error("当前标签页检索缓存格式无效");
     sessionScan=scanSessionSnapshot(saved);activeScanRequestId=sessionScan.request_id;curData.scan=sessionScan;
     document.getElementById("url").value=sessionScan.url;document.getElementById("scanLabel").value=sessionScan.label||"";
+    document.getElementById("code").value=sessionScan.code||"";
   }catch(e){
     document.getElementById("scanHistorySelect").title="读取当前标签页检索缓存失败："+(e instanceof Error?e.message:String(e));
   }
@@ -724,6 +726,7 @@ function showScanHistory(id){
   const history=readScanHistory();if(!history)return;
   const record=history.find(x=>x.id===id);if(!record)return;
   viewedScanHistoryId=id;document.getElementById("url").value=record.url;document.getElementById("scanLabel").value=record.label||"";
+  document.getElementById("code").value="";
   document.getElementById("scanHistorySelect").value=id;
   clearScanSession();clearScanResults();
 }
