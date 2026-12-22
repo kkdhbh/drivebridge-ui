@@ -73,6 +73,7 @@ button:disabled{background:#91d5ff}
     </div>
     <div class="row">
       <input id="url" placeholder="粘贴分享链接 (GD / Nextcloud / MEGA / pCloud) 或 已绑定网盘路径" style="margin:0;flex:1;min-width:0">
+      <button type="button" class="sm btn-sec" onclick="clearShareLink()">清空链接</button>
       <select id="scanHistorySelect" aria-label="历史检索记录" style="width:155px;flex-shrink:0;margin:0" onchange="if(this.value)showScanHistory(this.value)">
         <option value="">历史检索记录</option>
       </select>
@@ -717,6 +718,12 @@ function toggleAll(f){document.querySelectorAll("#fileBox input[type=checkbox]")
 function chgDepth(d){stripDepth=Math.max(0,Math.min(10,stripDepth+d));document.getElementById("depthVal").innerText=stripDepth;updatePreview();}
 function updatePreview(){const b=document.getElementById("pathPreview"),f=document.querySelector(".fchk");if(!b||!f)return;const pts=f.value.split("||")[0].split("/");b.innerText="✨ 剥离后首文件示例："+(pts.length<=stripDepth?pts[pts.length-1]:pts.slice(stripDepth).join("/"));}
 function clearScanResults(){const fb=document.getElementById("fileBox");fb.dataset.rendered="";fb.style.display="none";fb.innerHTML="";}
+function clearShareLink(){
+  const input=document.getElementById("url");
+  input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));
+  viewedScanHistoryId="";document.getElementById("scanHistorySelect").value="";
+  selectedDirs.clear();stripDepth=0;
+}
 function renderScan(){
   const sc=curData.scan,fb=document.getElementById("fileBox"),btn=document.getElementById("scanBtn");
   if(sc?.request_id===activeScanRequestId)rememberScan(sc);
